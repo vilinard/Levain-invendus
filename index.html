@@ -38,6 +38,7 @@ body{font-family:system-ui,-apple-system,sans-serif;background:#f5f4f0;color:#1a
 .qty-val{font-size:22px;font-weight:500;min-width:52px;text-align:center;border:1px solid #ddd;border-radius:8px;padding:6px 4px;background:#fff;color:#1a1a1a;-moz-appearance:textfield;}
 .qty-val::-webkit-outer-spin-button,.qty-val::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
 .qty-val:focus{outline:none;border-color:#999;}
+
 .sold-out-toggle{width:100%;padding:10px;border-radius:8px;border:1px solid #ddd;background:#fff;color:#666;font-size:13px;cursor:pointer;}
 .sold-out-toggle.active{background:#f0faf3;border-color:#6dbe8a;color:#2a7a45;font-weight:500;}
 .time-row{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;}
@@ -56,6 +57,7 @@ body{font-family:system-ui,-apple-system,sans-serif;background:#f5f4f0;color:#1a
 .btn-drive{background:#34A853;border-color:#34A853;color:#fff;font-weight:500;}
 .btn-drive:disabled{background:#a8d5b5;border-color:#a8d5b5;cursor:not-allowed;}
 .btn-reset{background:#fff3e0;border-color:#ffb74d;color:#e65100;font-weight:500;width:100%;}
+
 .summary-box{background:#f0f0eb;border-radius:12px;padding:16px;margin-top:20px;display:none;}
 .summary-box.visible{display:block;}
 .summary-title{font-size:15px;font-weight:500;margin-bottom:12px;}
@@ -82,36 +84,46 @@ body{font-family:system-ui,-apple-system,sans-serif;background:#f5f4f0;color:#1a
       <button class="store-btn" onclick="setStore(1)">Stockel</button>
     </div>
   </div>
+
   <div class="auth-bar">
     <div class="auth-status" id="auth-status">&#11044; Non connecté à Google Drive</div>
     <button class="btn-auth" id="auth-btn" onclick="handleAuth()">Se connecter avec Google</button>
   </div>
+
   <div class="pending-bar" id="pending-bar">
     <span id="pending-msg">⏳ Envois en attente depuis une session précédente</span>
     <button class="btn-flush" onclick="flushPendingQueue()">Envoyer maintenant</button>
   </div>
+
   <div class="autosave-bar" id="autosave-bar">Sauvegarde automatique active</div>
+
   <div class="date-info" id="date-info"></div>
   <div id="familles-container"></div>
+
   <div class="notes-box">
     <div class="notes-label">Notes / Commentaires</div>
     <textarea id="notes-field" class="notes-textarea" placeholder="Observations du jour, incidents, météo, événements particuliers…" oninput="scheduleAutosave()"></textarea>
   </div>
+
   <div class="actions">
     <button class="btn-action btn-summary" onclick="showSummary()">Voir le résumé</button>
     <button class="btn-action btn-csv" onclick="exportCSV()">Exporter CSV</button>
     <button class="btn-action btn-drive" id="btn-drive" onclick="sendToDrive()" disabled>Envoyer vers Drive</button>
   </div>
-  <div class="actions" style="margin-top:8px;"></div>
+  <div class="actions" style="margin-top:8px;">
+  </div>
+
   <div class="summary-box" id="summary-box">
     <div class="summary-title" id="summary-title"></div>
     <div id="summary-rows"></div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
+
 <script>
 const GOOGLE_CLIENT_ID = "717362220359-56s5c2dtu7u1rd7afu3tc4odbu5q599t.apps.googleusercontent.com";
 const SCOPES = "https://www.googleapis.com/auth/drive.file";
+
 const STORES = ["Georges Henri", "Stockel"];
 const FAMILLES = [
   { name: "Pains", items: ["Grand campagne","Petit campagne","Grand graines","Petit graines","Baguette","Fougasse","Pain blanc","Ciabatta","Focaccia","Focaccia gorgonzola & poires"] },
@@ -119,65 +131,86 @@ const FAMILLES = [
   { name: "Viennoiseries", items: ["Croissant","Pain chocolat","Couque aux raisins","Pomponette","Cinnamon roll","Brioche nature","Brioche raisins","Brioche chocolat","Brioche feuilletée","Croissant amandes","Couque suisse","Chouquettes"] },
   { name: "Pâtisserie", items: ["Flan","Cannelés","Tarte fine aux pommes","Carré confiture","Tarte tatin (entière ou quart)","Tarte fruits rouges (entière ou quart)","Cake citron","Cake marbré","Tarte chocolat","Tarte abricots","Cookies chocolat noir","Cookies chocolat blanc","Cougnou sucre","Cougnou raisins","Cougnou chocolat"] }
 ];
+
+// Magasin mémorisé sur la tablette (persiste même après redémarrage)
 const STORE_KEY = "levain_home_store";
 let currentStore = parseInt(localStorage.getItem(STORE_KEY) || "0");
 let data = { 0: initData(), 1: initData() };
 let accessToken = null;
 let tokenClient = null;
 let autosaveTimer = null;
+
 function initData() {
   return FAMILLES.map(f => ({ famille: f.name, items: f.items.map(name => ({ name, qty: 0, soldOut: false, time: "" })) }));
 }
+
+// ── Clés localStorage ─────────────────────────────────────────────────────────
 function todayStr() {
   return new Date().toLocaleDateString("fr-BE",{day:"2-digit",month:"2-digit",year:"numeric"}).replace(/\//g,"-");
 }
 function draftKey(si) { return `levain_draft_${STORES[si].replace(" ","_")}_${todayStr()}`; }
 function pendingKey() { return "levain_pending_queue"; }
+
+// ── Sauvegarde automatique locale (toutes les 30s et à chaque action) ─────────
 function scheduleAutosave() {
   clearTimeout(autosaveTimer);
   autosaveTimer = setTimeout(autosave, 30000);
 }
+
 function autosave() {
   for (let si = 0; si < STORES.length; si++) {
     const notes = si === currentStore ? document.getElementById("notes-field").value : (getDraft(si) ? getDraft(si).notes : "");
-    localStorage.setItem(draftKey(si), JSON.stringify({ date: todayStr(), store: STORES[si], data: data[si], notes }));
+    localStorage.setItem(draftKey(si), JSON.stringify({
+      date: todayStr(), store: STORES[si], data: data[si], notes
+    }));
   }
   const bar = document.getElementById("autosave-bar");
   bar.textContent = "✓ Sauvegardé localement à " + new Date().toLocaleTimeString("fr-BE",{hour:"2-digit",minute:"2-digit"});
   bar.className = "autosave-bar saved";
   setTimeout(() => { bar.textContent = "Sauvegarde automatique active"; bar.className = "autosave-bar"; }, 3000);
 }
+
 function getDraft(si) {
   const raw = localStorage.getItem(draftKey(si));
   return raw ? JSON.parse(raw) : null;
 }
+
 function restoreDraft() {
+  // Restaure les données du jour si elles existent en local
   let restored = false;
   for (let si = 0; si < STORES.length; si++) {
     const draft = getDraft(si);
     if (draft && draft.data) {
       data[si] = draft.data;
-      if (si === currentStore && draft.notes) document.getElementById("notes-field").value = draft.notes;
+      if (si === currentStore && draft.notes) {
+        document.getElementById("notes-field").value = draft.notes;
+      }
       restored = true;
     }
   }
   if (restored) showToast("Données du jour restaurées ✓", "success");
 }
+
+// ── File d'attente des envois en échec ────────────────────────────────────────
 function getPendingQueue() {
   const raw = localStorage.getItem(pendingKey());
   return raw ? JSON.parse(raw) : [];
 }
+
 function addToPendingQueue(storeIdx, dateStr, csvContent) {
   const queue = getPendingQueue();
+  // Remplace l'entrée existante pour ce magasin/date si elle existe
   const idx = queue.findIndex(e => e.store === storeIdx && e.date === dateStr);
   const entry = { store: storeIdx, date: dateStr, csv: csvContent };
   if (idx >= 0) queue[idx] = entry; else queue.push(entry);
   localStorage.setItem(pendingKey(), JSON.stringify(queue));
 }
+
 function removeFromPendingQueue(storeIdx, dateStr) {
   const queue = getPendingQueue().filter(e => !(e.store === storeIdx && e.date === dateStr));
   localStorage.setItem(pendingKey(), JSON.stringify(queue));
 }
+
 function updatePendingBar() {
   const queue = getPendingQueue();
   const bar = document.getElementById("pending-bar");
@@ -190,6 +223,7 @@ function updatePendingBar() {
     bar.classList.remove("visible");
   }
 }
+
 async function flushPendingQueue() {
   if (!accessToken) { showToast("Connectez-vous d'abord à Google Drive", "error"); return; }
   const queue = getPendingQueue();
@@ -206,26 +240,33 @@ async function flushPendingQueue() {
   if (success > 0) showToast(`✓ ${success} envoi(s) en attente synchronisés`, "success");
   else showToast("Echec de synchronisation — réessayez plus tard", "error");
 }
+
+// ── Auth Google ───────────────────────────────────────────────────────────────
 window.onload = function() {
   const tryInit = () => {
     if (typeof google === "undefined") { setTimeout(tryInit, 500); return; }
     tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: GOOGLE_CLIENT_ID, scope: SCOPES,
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SCOPES,
       callback: (response) => {
         if (response.error) { showToast("Erreur connexion Google : " + response.error, "error"); return; }
         accessToken = response.access_token;
         updateAuthUI();
         showToast("Connecté à Google Drive ✓", "success");
+        // Renouvellement automatique du token avant expiration (55 min)
         setTimeout(() => { if (accessToken) tokenClient.requestAccessToken({prompt:""}); }, 55 * 60 * 1000);
       }
     });
   };
   tryInit();
+  // Applique le magasin mémorisé sur cette tablette
   document.querySelectorAll(".store-btn").forEach((b,i) => b.classList.toggle("active", i===currentStore));
   restoreDraft();
   render();
+  // Sauvegarde auto toutes les 30 secondes
   setInterval(autosave, 30000);
 };
+
 function handleAuth() {
   if (accessToken) {
     google.accounts.oauth2.revoke(accessToken, () => {});
@@ -234,6 +275,7 @@ function handleAuth() {
   if (!tokenClient) { showToast("Chargement en cours, réessayez", "error"); return; }
   tokenClient.requestAccessToken();
 }
+
 function updateAuthUI() {
   const status = document.getElementById("auth-status");
   const btn = document.getElementById("auth-btn");
@@ -255,15 +297,18 @@ function updateAuthUI() {
     document.getElementById("pending-bar").classList.remove("visible");
   }
 }
+
+// ── Render ────────────────────────────────────────────────────────────────────
 function setStore(idx) {
   autosave();
   currentStore = idx;
-  localStorage.setItem(STORE_KEY, idx);
+  localStorage.setItem(STORE_KEY, idx); // mémorise le magasin sur cette tablette
   document.querySelectorAll(".store-btn").forEach((b,i) => b.classList.toggle("active", i===idx));
   const draft = getDraft(idx);
   document.getElementById("notes-field").value = draft ? (draft.notes || "") : "";
   render();
 }
+
 function render() {
   const now = new Date();
   document.getElementById("date-info").textContent =
@@ -297,6 +342,7 @@ function render() {
   });
   document.getElementById("summary-box").classList.remove("visible");
 }
+
 function changeQty(fi, ii, delta) {
   data[currentStore][fi].items[ii].qty = Math.max(0, data[currentStore][fi].items[ii].qty + delta);
   scheduleAutosave(); render();
@@ -306,6 +352,7 @@ function setQty(fi, ii, val) {
   data[currentStore][fi].items[ii].qty = isNaN(n) || n < 0 ? 0 : n;
   scheduleAutosave();
 }
+
 function toggleSoldOut(fi, ii) {
   const item = data[currentStore][fi].items[ii];
   item.soldOut = !item.soldOut;
@@ -317,6 +364,8 @@ function setTime(fi, ii, val) {
   data[currentStore][fi].items[ii].time = val;
   scheduleAutosave();
 }
+
+// ── Résumé ────────────────────────────────────────────────────────────────────
 function showSummary() {
   const now = new Date();
   document.getElementById("summary-title").textContent =
@@ -335,29 +384,33 @@ function showSummary() {
   document.getElementById("summary-box").classList.add("visible");
   document.getElementById("summary-box").scrollIntoView({behavior:"smooth", block:"nearest"});
 }
+
+// ── CSV ───────────────────────────────────────────────────────────────────────
 function buildCSVRows(si, dateStr) {
   let r = "";
   data[si].forEach(f => f.items.forEach(item => {
-    r += `${STORES[si]};${dateStr};${f.famille};${item.name};${item.soldOut?0:item.qty};${item.soldOut?"Oui":"Non"};${item.time||""}
-`;
+    r += `${STORES[si]};${dateStr};${f.famille};${item.name};${item.soldOut?0:item.qty};${item.soldOut?"Oui":"Non"};${item.time||""}\n`;
   }));
   return r;
 }
+
 function exportCSV() {
   const d = todayStr();
-  const csv = "Magasin;Date;Famille;Produit;Invendus;Tout vendu;Heure dernière vente
-" + buildCSVRows(currentStore, d);
-  const blob = new Blob(["\uFEFF"+csv], {type:"text/csv;charset=utf-8;"});
+  const csv = "Magasin;Date;Famille;Produit;Invendus;Tout vendu;Heure dernière vente\n" + buildCSVRows(currentStore, d);
+  const blob = new Blob(["﻿"+csv], {type:"text/csv;charset=utf-8;"});
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url;
   a.download = `invendus_${STORES[currentStore].replace(" ","_")}_${d}.csv`;
   a.click(); URL.revokeObjectURL(url);
 }
+
+// ── Google Drive API ──────────────────────────────────────────────────────────
 async function driveGet(url) {
   const res = await fetch(url, {headers:{"Authorization":`Bearer ${accessToken}`}});
   if (!res.ok) throw new Error(`${res.status}`);
   return res.json();
 }
+
 async function findOrCreateFolder(name, parentId) {
   const q = `name='${name}' and mimeType='application/vnd.google-apps.folder' and '${parentId}' in parents and trashed=false`;
   const res = await driveGet(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)`);
@@ -368,21 +421,24 @@ async function findOrCreateFolder(name, parentId) {
   });
   return (await r.json()).id;
 }
+
 async function findFile(name, folderId) {
   const q = `name='${name}' and '${folderId}' in parents and trashed=false`;
   const res = await driveGet(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)`);
   return res.files && res.files.length > 0 ? res.files[0].id : null;
 }
+
 async function readFile(fileId) {
   const res = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
     headers:{"Authorization":`Bearer ${accessToken}`}
   });
   if (!res.ok) return "";
   const buf = await res.arrayBuffer();
-  return new TextDecoder("utf-8").decode(buf).replace(/^\uFEFF/,"");
+  return new TextDecoder("utf-8").decode(buf).replace(/^﻿/,"");
 }
+
 async function uploadFile(fileId, folderId, fileName, content) {
-  const blob = new Blob(["\uFEFF"+content], {type:"text/csv;charset=utf-8;"});
+  const blob = new Blob(["﻿"+content], {type:"text/csv;charset=utf-8;"});
   const meta = fileId ? {name: fileName} : {name: fileName, parents:[folderId]};
   const form = new FormData();
   form.append("metadata", new Blob([JSON.stringify(meta)], {type:"application/json"}));
@@ -397,37 +453,41 @@ async function uploadFile(fileId, folderId, fileName, content) {
   });
   if (!res.ok) throw new Error(`Upload ${res.status}: ${await res.text()}`);
 }
+
+// Écrit dans le fichier annuel en remplaçant les lignes du jour (1 seule entrée/jour/produit)
 async function writeAnnualFile(storeIdx, dateStr, newRows) {
   const year = dateStr.split("-")[2];
   const storeSlug = STORES[storeIdx].replace(" ","_");
   const fileName = `Invendus_${storeSlug}_${year}.csv`;
-  const header = "Magasin;Date;Famille;Produit;Invendus;Tout vendu;Heure dernière vente
-";
+  const header = "Magasin;Date;Famille;Produit;Invendus;Tout vendu;Heure dernière vente\n";
+
   const levainId = await findOrCreateFolder("Levain", "root");
   const invendusId = await findOrCreateFolder("Invendus", levainId);
   const fileId = await findFile(fileName, invendusId);
   const existing = fileId ? await readFile(fileId) : "";
+
   let finalContent = "";
   if (existing) {
-    const lines = existing.split("
-");
+    // Supprime toutes les lignes existantes pour ce magasin+date
+    const lines = existing.split("\n");
     const filtered = lines.filter(l => {
-      if (l.startsWith("Magasin;")) return true;
+      if (l.startsWith("Magasin;")) return true; // garde l'entête
       const cols = l.split(";");
       if (cols.length < 2) return false;
+      // Supprime si même magasin ET même date
       return !(cols[0].trim() === STORES[storeIdx] && cols[1].trim() === dateStr);
     });
-    finalContent = filtered.join("
-");
-    if (!finalContent.endsWith("
-")) finalContent += "
-";
+    finalContent = filtered.join("\n");
+    if (!finalContent.endsWith("\n")) finalContent += "\n";
     finalContent += newRows;
   } else {
     finalContent = header + newRows;
   }
+
   await uploadFile(fileId, invendusId, fileName, finalContent);
 }
+
+// ── Envoi vers Drive ──────────────────────────────────────────────────────────
 async function sendToDrive() {
   if (!accessToken) { showToast("Connectez-vous d'abord à Google Drive", "error"); return; }
   const btn = document.getElementById("btn-drive");
@@ -436,7 +496,9 @@ async function sendToDrive() {
   const newRows = buildCSVRows(currentStore, dateStr);
   try {
     await writeAnnualFile(currentStore, dateStr, newRows);
+    // Sauvegarde locale après envoi réussi
     autosave();
+    // Nettoie la file d'attente pour ce magasin/date si présent
     removeFromPendingQueue(currentStore, dateStr);
     updatePendingBar();
     showToast(`✓ Envoyé vers Google Drive — ${STORES[currentStore]} ${dateStr}`, "success");
@@ -461,6 +523,7 @@ async function sendToDrive() {
       accessToken = null; updateAuthUI();
       showToast("Session expirée — reconnectez-vous", "error");
     } else {
+      // Mise en file d'attente pour envoi ultérieur
       addToPendingQueue(currentStore, dateStr, newRows);
       showToast("Pas de connexion — données sauvegardées localement, envoi automatique dès reconnexion", "warning");
     }
@@ -468,6 +531,8 @@ async function sendToDrive() {
     btn.textContent = "Envoyer vers Drive"; btn.disabled = !accessToken;
   }
 }
+
+// ── Rapport hebdomadaire ──────────────────────────────────────────────────────
 function getWeekDates() {
   const now = new Date();
   const day = now.getDay();
@@ -480,6 +545,7 @@ function getWeekDates() {
   }
   return dates;
 }
+
 function buildWeeklyCSV(storeIdx) {
   const dates = getWeekDates();
   const storeSlug = STORES[storeIdx].replace(" ","_");
@@ -491,13 +557,10 @@ function buildWeeklyCSV(storeIdx) {
   });
   const availDates = dates.filter(d => dayData[d]);
   if (availDates.length === 0) return null;
-  let csv = `\uFEFFMagasin : ${STORES[storeIdx]}
-`;
-  csv += `Semaine du ${dates[0]} au ${dates[6]}
 
-`;
-  csv += "Famille;Produit;" + availDates.join(";") + "
-";
+  let csv = `﻿Magasin : ${STORES[storeIdx]}\n`;
+  csv += `Semaine du ${dates[0]} au ${dates[6]}\n\n`;
+  csv += "Famille;Produit;" + availDates.join(";") + "\n";
   FAMILLES.forEach(famille => {
     famille.items.forEach(itemName => {
       let row = `${famille.name};${itemName}`;
@@ -510,23 +573,19 @@ function buildWeeklyCSV(storeIdx) {
         else if (item.soldOut) row += `;Vendu${item.time?" à "+item.time:""}`;
         else row += `;${item.qty}`;
       });
-      csv += row + "
-";
+      csv += row + "\n";
     });
   });
   const hasNotes = availDates.some(d => dayData[d] && dayData[d].notes);
   if (hasNotes) {
-    csv += "
-Notes / Commentaires
-Date;Notes
-";
+    csv += "\nNotes / Commentaires\nDate;Notes\n";
     availDates.forEach(d => {
-      if (dayData[d] && dayData[d].notes) csv += `${d};"${dayData[d].notes.replace(/"/g,'""')}"
-`;
+      if (dayData[d] && dayData[d].notes) csv += `${d};"${dayData[d].notes.replace(/"/g,'""')}"\n`;
     });
   }
   return csv;
 }
+
 async function checkAutoWeeklyReport() {
   const now = new Date();
   if (now.getDay() !== 0 || now.getHours() < 20 || !accessToken) return;
@@ -548,6 +607,8 @@ async function checkAutoWeeklyReport() {
   localStorage.setItem(reportKey, "1");
   showToast("✓ Rapport hebdomadaire envoyé automatiquement", "success");
 }
+
+// ── Toast ─────────────────────────────────────────────────────────────────────
 function showToast(msg, type) {
   const t = document.getElementById("toast");
   t.textContent = msg; t.className = "toast visible"+(type?" "+type:"");
